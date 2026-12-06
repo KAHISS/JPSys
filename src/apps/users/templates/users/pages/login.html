@@ -59,6 +59,12 @@
                 </div>
                 {% csrf_token %}
                 {% include "users/partials/login_form.html" %}
+                <p class="text-right -mt-4">
+                    <a href="{% url 'password_reset' %}"
+                        class="text-sm font-medium text-[#D4AF37] hover:text-[#C5A028] transition-colors">
+                        Esqueceu sua senha?
+                    </a>
+                </p>
             </form>
 
             <p class="mt-8 text-center text-sm text-gray-500">

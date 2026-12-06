@@ -37,7 +37,7 @@ INSTALLED_APPS = [
     'apps.promoters',
     'apps.sales',
     'apps.catalog',
-    'apps.documents'v
+    'apps.documents'
 ]
 
 MIDDLEWARE = [

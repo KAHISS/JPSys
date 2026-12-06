@@ -12,7 +12,7 @@ class RegisterForm(UserCreationForm):
     email = forms.EmailField(required=True, label='Email')
     terms = forms.BooleanField(
         required=True,
-        label='Aceito os Termos de Uso e a Política de Privacidade'
+        label='Li e concordo com os documentos legais listados abaixo'
     )
 
     class Meta:

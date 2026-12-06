@@ -28,6 +28,7 @@ urlpatterns = [
     path('users/', include('apps.users.urls', namespace='users')),
     path('promoters/', include('apps.promoters.urls', namespace='promoters')),
     path('sales/', include('apps.sales.urls', namespace='sales')),
+    path('documents/', include('apps.documents.urls', namespace='documents')),
 ]
 
 if settings.DEBUG:

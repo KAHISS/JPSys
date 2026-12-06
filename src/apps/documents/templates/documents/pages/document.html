@@ -223,7 +223,7 @@
 
                 <div class="prose-custom max-w-none">
                     {% if document %}
-                        {{ document.content|safe }}
+                        {{ sanitized_content }}
                     {% else %}
                         <p class="text-zinc-400 italic">O conteúdo do documento será exibido aqui. Por favor, adicione um documento ativo no painel administrativo.</p>
                         
@@ -253,7 +253,7 @@
                 </div>
 
                 <!-- Formulário de Aceite (opcional, pode ser adaptado via view/contexto) -->
-                {% if request.user.is_authenticated and not user_has_signed %}
+                {% if allow_acceptance and request.user.is_authenticated and not user_has_signed %}
                     <div class="mt-10 p-5 bg-zinc-950/50 border border-amber-500/30 rounded-xl">
                         <form method="POST" action="{% url 'documents:sign_document' document.id %}" class="flex flex-col sm:flex-row items-center justify-between gap-4">
                             {% csrf_token %}

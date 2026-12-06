@@ -1,6 +1,7 @@
 from django.shortcuts import render, redirect
 from django.http import Http404
 from django.contrib import messages
+from django.db import transaction
 from apps.users.forms import LoginForm
 from django.urls import reverse
 from django.contrib.auth import authenticate, login, logout
@@ -10,18 +11,30 @@ from django.utils.http import urlsafe_base64_decode
 from django.utils.encoding import force_str
 from apps.users.forms import RegisterForm
 from apps.users.utils import email_verification_token, send_verification_email
+from apps.documents.models import DocumentSignature, LegalDocument
 from django.contrib.auth import get_user_model
 
 
 User = get_user_model()
 
 
-def register_view(request):
-    form = RegisterForm()
+def _render_register_page(request, form, legal_documents=None):
+    if legal_documents is None:
+        legal_documents = list(
+            LegalDocument.objects.filter(is_active=True).order_by(
+                'document_type', 'title', '-updated_at'
+            )
+        )
+
     return render(request, 'users/pages/register.html', {
         'form': form,
-        'form_action': reverse('users:register_create')
+        'form_action': reverse('users:register_create'),
+        'legal_documents': legal_documents,
     })
+
+
+def register_view(request):
+    return _render_register_page(request, RegisterForm())
 
 
 def register_create(request):
@@ -29,11 +42,46 @@ def register_create(request):
         raise Http404("No POST data found.")
 
     form = RegisterForm(request.POST)
+    legal_documents = list(
+        LegalDocument.objects.filter(is_active=True).order_by(
+            'document_type', 'title', '-updated_at'
+        )
+    )
+
+    if not legal_documents:
+        messages.error(
+            request,
+            'O cadastro está temporariamente indisponível: os documentos legais ainda não foram publicados.'
+        )
+        return _render_register_page(request, form, legal_documents)
+
+    submitted_document_ids = request.POST.getlist('legal_document_ids')
+    active_document_ids = {str(document.pk) for document in legal_documents}
+    if (
+        len(submitted_document_ids) != len(active_document_ids)
+        or set(submitted_document_ids) != active_document_ids
+    ):
+        messages.error(
+            request,
+            'Os documentos legais foram atualizados. Confira a versão atual antes de concordar.'
+        )
+        return _render_register_page(request, form, legal_documents)
 
     if form.is_valid():
-        user = form.save(commit=False)
-        user.type = User.Type.CLIENT
-        user.save()
+        with transaction.atomic():
+            user = form.save(commit=False)
+            user.type = User.Type.CLIENT
+            user.save()
+            DocumentSignature.objects.bulk_create([
+                DocumentSignature(
+                    document=document,
+                    user=user,
+                    ip_address=request.META.get('REMOTE_ADDR') or None,
+                    user_agent=request.META.get('HTTP_USER_AGENT', ''),
+                )
+                for document in legal_documents
+            ])
+
         send_verification_email(request, user)
         messages.success(
             request,
@@ -43,10 +91,7 @@ def register_create(request):
     else:
         for error in form.errors.values():
             messages.error(request, error.as_text())
-        return render(request, 'users/pages/register.html', {
-            'form': form,
-            'form_action': reverse('users:register_create')
-        })
+        return _render_register_page(request, form, legal_documents)
 
 
 def verify_email_view(request, uidb64, token):

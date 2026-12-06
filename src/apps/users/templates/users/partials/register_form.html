@@ -6,6 +6,19 @@
                 {{ field }}
             </div>
 
+            {% if field.name == 'terms' and legal_documents %}
+                <ul class="mt-2 space-y-1 text-sm">
+                    {% for document in legal_documents %}
+                        <li>
+                            <a href="{% url 'documents:detail' document.pk %}" target="_blank" rel="noopener noreferrer"
+                                class="text-[#D4AF37] underline hover:text-[#C5A028]">
+                                {{ document.title }} — versão {{ document.version }}
+                            </a>
+                        </li>
+                    {% endfor %}
+                </ul>
+            {% endif %}
+
             {% if field.help_text %}
                 <p class="text-xs text-gray-500 mt-1">{{ field.help_text|safe }}</p>
             {% endif %}
@@ -17,7 +30,20 @@
     {% endfor %}
 </div>
 
-<button type="submit"
-    class="w-full mt-4 flex justify-center py-3 px-4 rounded-lg text-sm font-bold text-black bg-[#D4AF37] hover:bg-[#C5A028] transition-colors">
-    CRIAR CONTA
-</button>
+{% if legal_documents %}
+    {% for document in legal_documents %}
+        <input type="hidden" name="legal_document_ids" value="{{ document.pk }}">
+    {% endfor %}
+    <button type="submit"
+        class="w-full mt-4 flex justify-center py-3 px-4 rounded-lg text-sm font-bold text-black bg-[#D4AF37] hover:bg-[#C5A028] transition-colors">
+        CRIAR CONTA
+    </button>
+{% else %}
+    <p class="md:col-span-2 text-sm text-amber-400">
+        O cadastro será liberado quando os documentos legais forem publicados.
+    </p>
+    <button type="submit" disabled
+        class="w-full mt-4 flex justify-center py-3 px-4 rounded-lg text-sm font-bold text-gray-500 bg-gray-700 cursor-not-allowed">
+        CADASTRO INDISPONÍVEL
+    </button>
+{% endif %}

@@ -1,6 +1,8 @@
 from django.db import models
 from django.conf import settings
 
+from apps.documents.utils import sanitize_document_content
+
 
 class LegalDocument(models.Model):
     class DocumentType(models.TextChoices):
@@ -29,6 +31,10 @@ class LegalDocument(models.Model):
 
     def __str__(self):
         return f"{self.title} (v{self.version})"
+
+    def save(self, *args, **kwargs):
+        self.content = sanitize_document_content(self.content)
+        super().save(*args, **kwargs)
 
 
 class DocumentSignature(models.Model):
