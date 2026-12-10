@@ -4,8 +4,85 @@ from django.contrib.auth import get_user_model
 from django.core import mail
 from django.test import TestCase, override_settings
 from django.urls import reverse
+from django.utils.encoding import force_bytes
+from django.utils.http import urlsafe_base64_encode
+
+from .utils import email_verification_token
 
 User = get_user_model()
+
+
+@override_settings(EMAIL_BACKEND='django.core.mail.backends.locmem.EmailBackend')
+class EmailVerificationTests(TestCase):
+    def setUp(self):
+        self.user = User.objects.create_user(
+            username='pending-user',
+            email='pending@example.com',
+            password='Pending-Passphrase-128!',
+            type=User.Type.CLIENT,
+            is_active=False,
+        )
+
+    def verification_url(self, token=None):
+        uidb64 = urlsafe_base64_encode(force_bytes(self.user.pk))
+        token = token or email_verification_token.make_token(self.user)
+        return reverse(
+            'users:verify_email',
+            kwargs={'uidb64': uidb64, 'token': token},
+        )
+
+    def test_valid_verification_activates_account(self):
+        response = self.client.get(self.verification_url())
+
+        self.assertRedirects(response, reverse('users:login'))
+        self.user.refresh_from_db()
+        self.assertTrue(self.user.is_active)
+
+    def test_invalid_verification_does_not_activate_account(self):
+        response = self.client.get(self.verification_url('invalid-token'))
+
+        self.assertRedirects(response, reverse('users:login'))
+        self.user.refresh_from_db()
+        self.assertFalse(self.user.is_active)
+
+    def test_resend_page_is_available_from_login(self):
+        login_response = self.client.get(reverse('users:login'))
+        resend_url = reverse('users:resend_verification')
+
+        self.assertContains(login_response, resend_url)
+        self.assertEqual(self.client.get(resend_url).status_code, 200)
+
+    def test_resend_sends_confirmation_to_pending_account(self):
+        response = self.client.post(
+            reverse('users:resend_verification'),
+            {'email': self.user.email},
+            follow=True,
+        )
+
+        self.assertContains(response, 'Se o email existir')
+        self.assertEqual(len(mail.outbox), 1)
+        self.assertEqual(mail.outbox[0].to, [self.user.email])
+        verification_path = next(
+            urlparse(line.strip()).path
+            for line in mail.outbox[0].body.splitlines()
+            if '/users/verify-email/' in line
+        )
+
+        response = self.client.get(verification_path)
+
+        self.assertRedirects(response, reverse('users:login'))
+        self.user.refresh_from_db()
+        self.assertTrue(self.user.is_active)
+
+    def test_resend_for_unknown_email_uses_generic_response(self):
+        response = self.client.post(
+            reverse('users:resend_verification'),
+            {'email': 'unknown@example.com'},
+            follow=True,
+        )
+
+        self.assertContains(response, 'Se o email existir')
+        self.assertEqual(len(mail.outbox), 0)
 
 
 @override_settings(EMAIL_BACKEND='django.core.mail.backends.locmem.EmailBackend')

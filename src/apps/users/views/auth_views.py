@@ -113,14 +113,17 @@ def verify_email_view(request, uidb64, token):
 
 def resend_verification_view(request):
     if request.method == 'POST':
-        email = request.POST.get('email')
-        try:
-            user = User.objects.get(email__iexact=email, is_active=False)
+        email = request.POST.get('email', '').strip()
+        user = User.objects.filter(
+            email__iexact=email,
+            is_active=False,
+        ).first()
+        if user:
             send_verification_email(request, user)
-            messages.success(request, 'Novo email de confirmação enviado.')
-        except User.DoesNotExist:
-            messages.success(
-                request, 'Se o email existir e estiver pendente, enviamos o link novamente.')
+        messages.success(
+            request,
+            'Se o email existir e a conta ainda estiver pendente, enviaremos um novo link de confirmação.',
+        )
         return redirect(reverse('users:login'))
 
     return render(request, 'users/pages/resend_verification.html')

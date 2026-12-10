@@ -65,6 +65,13 @@
                         Esqueceu sua senha?
                     </a>
                 </p>
+                <p class="-mt-6 text-right text-sm text-gray-400">
+                    Não recebeu o email de confirmação?
+                    <a href="{% url 'users:resend_verification' %}"
+                        class="font-medium text-[#D4AF37] hover:text-[#C5A028] transition-colors">
+                        Reenviar email
+                    </a>
+                </p>
             </form>
 
             <p class="mt-8 text-center text-sm text-gray-500">

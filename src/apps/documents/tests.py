@@ -145,6 +145,7 @@ class LegalDocumentViewTests(TestCase):
 
         self.assertRedirects(response, reverse('users:login'))
         user = User.objects.get(username='cliente-teste')
+        self.assertFalse(user.is_active)
         signatures = DocumentSignature.objects.filter(user=user)
         self.assertEqual(signatures.count(), len(documents))
         self.assertSetEqual(
@@ -178,3 +179,119 @@ class LegalDocumentViewTests(TestCase):
         self.assertEqual(response.status_code, 200)
         self.assertContains(response, 'Os documentos legais foram atualizados')
         self.assertFalse(User.objects.filter(username='cliente-teste').exists())
+
+
+class LegalDocumentAcceptanceMiddlewareTests(TestCase):
+    def setUp(self):
+        self.user = User.objects.create_user(
+            username='consent-user',
+            email='consent@example.com',
+            password='F0rte-Senha-de-Teste-8391!',
+            type=User.Type.CLIENT,
+            is_active=True,
+        )
+        self.client.force_login(self.user)
+
+    def test_unaccepted_active_document_redirects_to_acceptance(self):
+        LegalDocument.objects.create(
+            title='Termos atuais',
+            document_type=LegalDocument.DocumentType.TERMS_OF_USE,
+            content='<p>Leia antes de aceitar.</p>',
+            version='2.0',
+            is_active=True,
+        )
+
+        response = self.client.get(reverse('catalog:catalog_list'))
+
+        self.assertEqual(response.status_code, 302)
+        self.assertEqual(
+            response.url.split('?')[0],
+            reverse('documents:accept'),
+        )
+
+    def test_acceptance_records_signature_and_unblocks_user(self):
+        document = LegalDocument.objects.create(
+            title='Termos atuais',
+            document_type=LegalDocument.DocumentType.TERMS_OF_USE,
+            content='<p>Leia antes de aceitar.</p>',
+            version='2.0',
+            is_active=True,
+        )
+        acceptance_url = reverse('documents:accept')
+        response = self.client.get(acceptance_url)
+        self.assertEqual(response.status_code, 200)
+
+        response = self.client.post(
+            acceptance_url,
+            {
+                'accept_terms': 'on',
+                'legal_document_versions': [
+                    f'{document.pk}:{document.updated_at.isoformat()}'
+                ],
+                'next': reverse('catalog:catalog_list'),
+            },
+            REMOTE_ADDR='203.0.113.11',
+            HTTP_USER_AGENT='Acceptance test browser',
+        )
+
+        self.assertRedirects(response, reverse('catalog:catalog_list'))
+        signature = DocumentSignature.objects.get(
+            user=self.user,
+            document=document,
+        )
+        self.assertFalse(signature.is_revoked)
+        self.assertTrue(signature.accepted_at)
+        self.assertEqual(signature.ip_address, '203.0.113.11')
+        self.assertEqual(signature.user_agent, 'Acceptance test browser')
+        self.assertEqual(
+            self.client.get(reverse('catalog:catalog_list')).status_code,
+            200,
+        )
+
+    def test_modified_active_document_does_not_require_acceptance_again(self):
+        document = LegalDocument.objects.create(
+            title='Termos atuais',
+            document_type=LegalDocument.DocumentType.TERMS_OF_USE,
+            content='<p>Versão inicial.</p>',
+            version='2.0',
+            is_active=True,
+        )
+        DocumentSignature.objects.create(
+            user=self.user,
+            document=document,
+        )
+
+        document.content = '<p>Termos atualizados.</p>'
+        document.save()
+
+        response = self.client.get(reverse('catalog:catalog_list'))
+
+        self.assertEqual(response.status_code, 200)
+
+    def test_new_active_document_requires_acceptance(self):
+        accepted_document = LegalDocument.objects.create(
+            title='Termos anteriores',
+            document_type=LegalDocument.DocumentType.TERMS_OF_USE,
+            content='<p>Termos aceitos.</p>',
+            version='1.0',
+            is_active=True,
+        )
+        DocumentSignature.objects.create(
+            user=self.user,
+            document=accepted_document,
+        )
+        LegalDocument.objects.create(
+            title='Política de Privacidade',
+            document_type=LegalDocument.DocumentType.PRIVACY_POLICY,
+            content='<p>Novo documento.</p>',
+            version='1.0',
+            is_active=True,
+        )
+
+        response = self.client.get(reverse('catalog:catalog_list'))
+
+        self.assertEqual(response.status_code, 302)
+        self.assertEqual(
+            response.url.split('?')[0],
+            reverse('documents:accept'),
+        )

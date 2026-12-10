@@ -1,0 +1,37 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Reenviar confirmação | JP Acessórios</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+</head>
+<body class="min-h-screen flex items-center justify-center bg-[#0A0A0C] px-4 text-gray-200">
+    <main class="w-full max-w-md rounded-xl border border-gray-800 bg-[#111315] p-8 shadow-xl">
+        {% include "global/partials/messages.html" %}
+
+        <h1 class="text-2xl font-bold text-[#D4AF37]">Reenviar confirmação</h1>
+        <p class="mt-3 text-sm text-gray-400">
+            Informe o email usado no cadastro. Se houver uma conta pendente para esse endereço,
+            enviaremos um novo link de confirmação.
+        </p>
+
+        <form method="post" class="mt-6 space-y-4">
+            {% csrf_token %}
+            <label for="email" class="block text-sm font-medium text-gray-300">Email</label>
+            <input id="email" name="email" type="email" required autocomplete="email"
+                class="w-full rounded-lg border border-zinc-800 bg-black/50 px-4 py-2.5 text-zinc-100 focus:border-transparent focus:outline-none focus:ring-2 focus:ring-amber-500">
+            <button type="submit"
+                class="w-full rounded-lg bg-[#D4AF37] px-4 py-3 text-sm font-bold text-black transition-colors hover:bg-[#C5A028]">
+                Enviar link de confirmação
+            </button>
+        </form>
+
+        <p class="mt-6 text-center text-sm text-gray-400">
+            <a href="{% url 'users:login' %}" class="text-[#D4AF37] underline hover:text-[#C5A028]">
+                Voltar ao login
+            </a>
+        </p>
+    </main>
+</body>
+</html>
