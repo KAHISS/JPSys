@@ -109,15 +109,19 @@ def product_form_view(request, pk=None):
 
 @login_required(login_url='users:login', redirect_field_name='next')
 def delete_product(request, pk):
-    if not request.user.is_superuser and not request.POST:
+    if not request.user.is_superuser or request.method != 'POST':
         raise Http404("Você não tem permissão para acessar esta página.")
 
     product = get_object_or_404(Product, id=pk)
 
     if product.promoter_stock.exists():
-        print(product.promoter_stock)
         messages.error(
             request, f"Produto '{product.description}' não pode ser excluido, pois existem distribuições vinculadas a ele")
+        return redirect('inventory:inventory_list')
+
+    if product.order_items.exists():
+        messages.error(
+            request, f"Produto '{product.description}' não pode ser excluído, pois existem pedidos vinculados a ele")
         return redirect('inventory:inventory_list')
 
     product.delete()
@@ -128,7 +132,7 @@ def delete_product(request, pk):
 
 @login_required(login_url='users:login', redirect_field_name='next')
 def category_view(request):
-    if not request.user.is_superuser and not request.POST:
+    if not request.user.is_superuser or request.method != 'POST':
         raise Http404("Você não tem permissão para acessar esta página.")
 
     try:

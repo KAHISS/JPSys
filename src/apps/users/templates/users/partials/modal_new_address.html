@@ -1,3 +1,5 @@
+{% load static %}
+<script src="{% static 'users/js/get_localization.js' %}" defer></script>
 <!-- Modal para Criar/Editar Endereço -->
 <div id="address-modal" class="fixed inset-0 z-[100] hidden overflow-y-auto" aria-labelledby="modal-address-title" role="dialog" aria-modal="true">
     <div class="fixed inset-0 bg-black/80 backdrop-blur-sm transition-opacity cursor-pointer" onclick="closeAddressModal()"></div>
@@ -15,6 +17,12 @@
             <form id="form-new-address" method="POST" action="{% url 'users:address_create' user_detail.id %}">
                 {% csrf_token %}
                 <div class="px-6 py-6 space-y-4">
+                    <div class="flex items-center gap-3 flex-wrap">
+                        <button type="button" onclick="fillAddressFromLocation(this)" class="text-sm text-amber-500 hover:text-amber-400 font-medium flex items-center gap-2 disabled:opacity-50">
+                            <i class="fas fa-location-crosshairs"></i> Usar minha localização
+                        </button>
+                        <span data-location-status class="text-xs text-zinc-500"></span>
+                    </div>
                     <div>
                         <label for="id_address" class="block text-sm font-medium mb-1 text-gray-200">Endereço *</label>
                         {{ form.address }}

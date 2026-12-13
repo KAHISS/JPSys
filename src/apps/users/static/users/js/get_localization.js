@@ -1,69 +1,60 @@
-async function getUserLocation() {
+// Preenche o formulário de endereço a partir da localização do navegador.
+// Só roda quando o usuário clica no botão "Usar minha localização".
+function fillAddressFromLocation(button) {
+  const form = button.closest("form");
+  const status = form.querySelector("[data-location-status]");
+
+  const setStatus = (text) => {
+    if (status) status.textContent = text;
+  };
+
   if (!navigator.geolocation) {
-    console.error("Geolocalização não suportada.");
+    setStatus("Seu navegador não permite obter a localização.");
     return;
   }
 
+  button.disabled = true;
+  setStatus("Buscando sua localização...");
+
   navigator.geolocation.getCurrentPosition(
     async function (position) {
-      const lat = position.coords.latitude;
-      const lng = position.coords.longitude;
+      const { latitude, longitude } = position.coords;
 
       try {
-        const url = `https://nominatim.openstreetmap.org/reverse?format=jsonv2&lat=${lat}&lon=${lng}`;
+        const url = `https://nominatim.openstreetmap.org/reverse?format=jsonv2&lat=${latitude}&lon=${longitude}`;
         const response = await fetch(url);
         const data = await response.json();
-
         const address = data.address || {};
 
-        const street = address.road || "";
-        const neighborhood = address.neighbourhood || address.suburb || "";
-        const number = address.house_number || "";
-        const cep = address.postcode || "";
+        const values = {
+          address: address.road || "",
+          number: address.house_number || "",
+          neighborhood: address.neighbourhood || address.suburb || "",
+          cep: (address.postcode || "").replace(/\D/g, "").slice(0, 8),
+          city: address.city || address.town || address.village || "",
+        };
 
-        console.log("Rua:", street);
-        console.log("Bairro:", neighborhood);
-        console.log("Número:", number);
-        console.log("CEP:", cep);
+        Object.entries(values).forEach(([name, value]) => {
+          const input = form.querySelector(`[name="${name}"]`);
+          if (input && value) input.value = value;
+        });
 
-        const latInput = document.querySelector("#latitude");
-        const lngInput = document.querySelector("#longitude");
-        const streetInput = document.querySelector("#street");
-        const neighborhoodInput = document.querySelector("#neighborhood");
-        const numberInput = document.querySelector("#number");
-        const cepInput = document.querySelector("#cep");
-
-        if (latInput) latInput.value = lat;
-        if (lngInput) lngInput.value = lng;
-        if (streetInput) streetInput.value = street;
-        if (neighborhoodInput) neighborhoodInput.value = neighborhood;
-        if (numberInput) numberInput.value = number;
-        if (cepInput) cepInput.value = cep;
+        setStatus("Endereço preenchido. Confira os dados antes de salvar.");
       } catch (error) {
-        console.error("Erro ao buscar endereço:", error);
+        setStatus("Não foi possível buscar o endereço. Preencha manualmente.");
+      } finally {
+        button.disabled = false;
       }
     },
     function (error) {
-      switch (error.code) {
-        case error.PERMISSION_DENIED:
-          console.error("Permissão de localização negada pelo usuário.");
-          break;
-        case error.POSITION_UNAVAILABLE:
-          console.error("Informações de localização indisponíveis.");
-          break;
-        case error.TIMEOUT:
-          console.error("Tempo esgotado ao tentar obter a localização.");
-          break;
-        default:
-          console.error("Erro ao obter localização.");
-      }
+      const messages = {
+        [error.PERMISSION_DENIED]: "Permissão de localização negada.",
+        [error.POSITION_UNAVAILABLE]: "Localização indisponível.",
+        [error.TIMEOUT]: "Tempo esgotado ao obter a localização.",
+      };
+      setStatus(messages[error.code] || "Erro ao obter a localização.");
+      button.disabled = false;
     },
-    {
-      enableHighAccuracy: true,
-      timeout: 10000,
-      maximumAge: 0,
-    }
+    { enableHighAccuracy: true, timeout: 10000, maximumAge: 0 }
   );
 }
-
-document.addEventListener("DOMContentLoaded", getUserLocation);

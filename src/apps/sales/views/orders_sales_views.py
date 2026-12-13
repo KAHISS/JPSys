@@ -12,7 +12,7 @@ from apps.sales.models import OrderSale, OrderItem
 from apps.inventory.models import PromoterStock, Product
 from apps.sales.filters import OrderSaleFilter
 from django.db import transaction
-from django.db.models import Q
+from django.db.models import F, Q
 
 User = get_user_model()
 
@@ -61,44 +61,59 @@ def orders_sales_list(request):
     })
 
 
+def _parse_positive_int(value):
+    try:
+        number = int(value)
+    except (TypeError, ValueError):
+        return None
+    return number if number > 0 else None
+
+
+def _get_editable_order(request, order_id):
+    """Retorna o pedido se o usuário for admin e o pedido não estiver cancelado."""
+    if not request.user.is_superuser or request.method != 'POST':
+        raise Http404("Você não tem permissão para alterar os itens do pedido")
+
+    order = get_object_or_404(OrderSale, id=order_id)
+    if order.status == OrderSale.Status.CANCELED:
+        messages.error(
+            request, "Pedido cancelado não pode ter itens alterados.")
+        return None
+    return order
+
+
+def _unit_price_for(product, quantity):
+    if quantity < product.wholesale_min_quantity and product.sale_price is not None:
+        return product.sale_price
+    return product.wholesale_price or product.sale_price or 0
+
+
 @login_required(login_url='users:login', redirect_field_name='next')
 def cancel_order_sale(request, pk):
     # Trava de segurança: apenas admins
-    if not request.user.is_superuser or not request.POST:
+    if not request.user.is_superuser or request.method != 'POST':
         messages.error(
             request, "Acesso negado. Apenas administradores podem cancelar pedidos.")
         return redirect('sales:orders_sales_list')
 
     order = get_object_or_404(OrderSale, id=pk)
 
-    if order.status == OrderSale.Status.CANCELED:
+    if order.cancel():
+        messages.success(
+            request, f"Pedido #{order.id} cancelado e produtos devolvidos ao estoque com sucesso!")
+    else:
         messages.warning(
             request, f"O Pedido #{order.id} já se encontra cancelado.")
-    else:
-        try:
-            with transaction.atomic():
-
-                order.status = OrderSale.Status.CANCELED
-                order.save()
-
-                for item in order.items.all():
-
-                    estoque = item.product
-                    estoque.stock_quantity += item.quantity
-                    estoque.save()
-
-            messages.success(
-                request, f"Pedido #{order.id} cancelado e produtos devolvidos ao estoque com sucesso!")
-
-        except Exception as e:
-            messages.error(request, f"Erro ao cancelar o pedido: {str(e)}")
 
     return redirect('sales:orders_sales_list')
 
 
 @login_required(login_url='users:login')
 def order_sale_detail_view(request, pk):
-    order = get_object_or_404(OrderSale, id=pk)
+    if request.user.is_superuser:
+        order = get_object_or_404(OrderSale, id=pk)
+    else:
+        order = get_object_or_404(OrderSale, id=pk, client=request.user)
 
     if request.method == 'POST':
         if not request.user.is_superuser or order.status == OrderSale.Status.CANCELED:
@@ -106,10 +121,20 @@ def order_sale_detail_view(request, pk):
                 request, "Acesso negado ou pedido trancado para alterações.")
             return redirect('sales:order_resume', pk=order.id)
 
+        previous_status = order.status
         form = OrderSaleForm(request.POST, instance=order)
 
         if form.is_valid():
-            form.save()
+            with transaction.atomic():
+                order = form.save(commit=False)
+                if order.status == OrderSale.Status.CANCELED:
+                    # Cancela pelo mesmo caminho do botão de cancelar, para
+                    # devolver os itens ao estoque.
+                    order.status = previous_status
+                    order.save()
+                    order.cancel()
+                else:
+                    order.save()
             messages.success(
                 request, f"Pedido #{order.id} atualizado com sucesso!")
             return redirect('sales:order_resume', pk=order.id)
@@ -135,46 +160,52 @@ def order_sale_detail_view(request, pk):
 
 @login_required(login_url='users:login', redirect_field_name='next')
 def update_order_item(request, pk):
-    if not request.user.is_superuser or not request.POST:
+    if not request.user.is_superuser or request.method != 'POST':
         raise Http404("Você não tem permissão para alterar os itens do pedido")
 
-    item = OrderItem.objects.get(id=pk)
-    order = request.POST.get("order")
-    new_quantity = request.POST.get("quantity")
+    item = get_object_or_404(OrderItem, id=pk)
+    order = _get_editable_order(request, item.order_id)
+    if order is None:
+        return redirect("sales:order_resume", item.order_id)
+
+    new_quantity = _parse_positive_int(request.POST.get("quantity"))
+    if new_quantity is None:
+        messages.error(request, "A quantidade deve ser maior que zero.")
+        return redirect("sales:order_resume", order.id)
 
     try:
-        item.quantity = int(new_quantity)
-        item.unit_price = item.product.sale_price if item.quantity < item.product.wholesale_min_quantity else item.product.wholesale_price
+        item.quantity = new_quantity
+        item.unit_price = _unit_price_for(item.product, new_quantity)
+        item.save()
         messages.success(
             request, f"Quantidade do item '{item.product.description}' atualizada para {item.quantity}")
-        item.save()
-    except Exception as e:
-        messages.error(request, f"Erro ao alterar quantidade do item {e}")
+    except ValueError as e:
+        messages.error(request, str(e))
 
-    return redirect("sales:order_resume", order)
+    return redirect("sales:order_resume", order.id)
 
 
 @login_required(login_url='users:login', redirect_field_name='next')
 def delete_order_item(request, pk):
-    if not request.user.is_superuser or not request.POST:
+    if not request.user.is_superuser or request.method != 'POST':
         raise Http404("Você não tem permissão para alterar os itens do pedido")
 
-    item = OrderItem.objects.get(id=pk)
-    orderId = request.POST.get("order")
-    order = get_object_or_404(OrderSale, id=int(orderId))
+    item = get_object_or_404(OrderItem, id=pk)
+    order = _get_editable_order(request, item.order_id)
+    if order is None:
+        return redirect("sales:order_resume", item.order_id)
 
-    try:
-        item.product.stock_quantity += item.quantity
-        item.product.save()
-
+    description = item.product.description
+    with transaction.atomic():
+        Product.objects.filter(pk=item.product_id).update(
+            stock_quantity=F('stock_quantity') + item.quantity
+        )
         item.delete()
         order.save()
-        messages.success(
-            request, f"Item '{item.product.description}' removido do pedido com sucesso!")
-    except Exception as e:
-        messages.error(request, f"Erro ao remover item do pedido {e}")
 
-    return redirect("sales:order_resume", orderId)
+    messages.success(
+        request, f"Item '{description}' removido do pedido com sucesso!")
+    return redirect("sales:order_resume", order.id)
 
 
 @login_required(login_url='users:login', redirect_field_name='next')
@@ -206,32 +237,33 @@ def get_products_search(request):
 
 @login_required(login_url='users:login', redirect_field_name='next')
 def add_order_item(request, pk):
-    if not request.user.is_superuser or not request.POST:
-        raise Http404("Você não tem permissão para adicionar itens ao pedido")
+    order = _get_editable_order(request, pk)
+    if order is None:
+        return redirect("sales:order_resume", pk=pk)
 
-    order = get_object_or_404(OrderSale, id=pk)
+    quantity = _parse_positive_int(request.POST.get("quantity"))
+    if quantity is None:
+        messages.error(request, "A quantidade deve ser maior que zero.")
+        return redirect("sales:order_resume", pk=order.id)
 
-    product_id = request.POST.get("product_id")
-    quantity = request.POST.get("quantity")
+    product = Product.objects.filter(
+        id=_parse_positive_int(request.POST.get("product_id"))).first()
+    if product is None:
+        messages.error(request, "Selecione um produto válido.")
+        return redirect("sales:order_resume", pk=order.id)
 
     try:
-        product = Product.objects.get(id=product_id)
-
-        item, created = OrderItem.objects.get_or_create(
-            order=order,
-            product=product,
-            defaults={'quantity': int(quantity),
-                      'unit_price': product.sale_price if int(quantity) < product.wholesale_min_quantity else product.wholesale_price}
-        )
-
-        if not created:
-            item.quantity += int(quantity)
-            item.unit_price = product.sale_price if item.quantity < product.wholesale_min_quantity else product.wholesale_price
-            item.save()
+        item = OrderItem.objects.filter(order=order, product=product).first()
+        if item is None:
+            item = OrderItem(order=order, product=product, quantity=quantity)
+        else:
+            item.quantity += quantity
+        item.unit_price = _unit_price_for(product, item.quantity)
+        item.save()
 
         messages.success(
             request, f"Produto '{product.description}' adicionado ao pedido com sucesso!")
-    except Exception as e:
-        messages.error(request, f"Erro ao adicionar produto ao pedido {e}")
+    except ValueError as e:
+        messages.error(request, str(e))
 
     return redirect("sales:order_resume", pk=order.id)

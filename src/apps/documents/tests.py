@@ -143,7 +143,7 @@ class LegalDocumentViewTests(TestCase):
             HTTP_USER_AGENT='Registration test browser',
         )
 
-        self.assertRedirects(response, reverse('users:login'))
+        self.assertRedirects(response, reverse('catalog:catalog_list'))
         user = User.objects.get(username='cliente-teste')
         self.assertFalse(user.is_active)
         signatures = DocumentSignature.objects.filter(user=user)

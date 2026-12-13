@@ -1,0 +1,45 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+    {% load static %}
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>{{ title }} | JP Acessórios</title>
+    <link rel="icon" type="image/x-icon" href="{% static 'global/img/favicon.ico' %}">
+    <script src="https://cdn.tailwindcss.com"></script>
+</head>
+<body class="min-h-screen flex items-center justify-center bg-zinc-950 px-4 py-10 text-zinc-100">
+    <main class="w-full max-w-md rounded-xl border border-zinc-800 bg-zinc-900 p-8 shadow-xl">
+        {% include "global/partials/messages.html" %}
+
+        <h1 class="text-2xl font-bold text-amber-500">{{ title }}</h1>
+        <p class="mt-3 text-sm text-zinc-400">{{ description }}</p>
+
+        <form method="post" class="mt-6 space-y-4">
+            {% csrf_token %}
+            {% for error in form.non_field_errors %}
+                <p class="text-sm text-red-400">{{ error }}</p>
+            {% endfor %}
+            {% for field in form %}
+                <div>
+                    <label for="{{ field.id_for_label }}" class="block text-sm font-medium mb-1 text-zinc-300">{{ field.label }}</label>
+                    {{ field }}
+                    {% for error in field.errors %}
+                        <p class="mt-1 text-xs text-red-400">{{ error }}</p>
+                    {% endfor %}
+                </div>
+            {% endfor %}
+            <button type="submit"
+                class="w-full rounded-lg bg-amber-500 px-4 py-3 text-sm font-bold text-black transition-colors hover:bg-amber-400">
+                {{ submit_label }}
+            </button>
+        </form>
+
+        <p class="mt-6 text-center text-sm text-zinc-400">
+            <a href="{% url 'catalog:perfil' %}" class="text-amber-500 underline hover:text-amber-400">
+                Voltar ao perfil
+            </a>
+        </p>
+    </main>
+</body>
+</html>

@@ -16,6 +16,7 @@ Including another URLconf
 """
 from django.contrib import admin
 from django.urls import path, include
+from django.views.generic import RedirectView
 from django.conf.urls.static import static
 from django.conf import settings
 from core import settings
@@ -23,6 +24,9 @@ from core import settings
 urlpatterns = [
     path('', include('apps.catalog.urls', namespace='catalog')),
     path('admin/', admin.site.urls),
+    # O login do sistema fica em users:login; esta rota só redireciona para lá.
+    path('accounts/login/', RedirectView.as_view(
+        pattern_name='users:login', query_string=True)),
     path('accounts/', include('django.contrib.auth.urls')),
     path('inventory/', include('apps.inventory.urls', namespace='inventory')),
     path('users/', include('apps.users.urls', namespace='users')),

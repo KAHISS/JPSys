@@ -150,6 +150,14 @@
                             </span>
                         </a>
 
+                        <form action="{% url 'users:logout' %}" method="POST" class="hidden md:block">
+                            {% csrf_token %}
+                            <input type="hidden" name="username" value="{{ user.username }}">
+                            <button type="submit" class="text-zinc-400 hover:text-red-500 transition-colors flex items-center" title="Sair">
+                                <i class="fas fa-sign-out-alt text-lg"></i>
+                            </button>
+                        </form>
+
                     {% else %}
                         <a href="{% url 'users:login' %}?next={{ request.path }}" class="text-zinc-400 hover:text-amber-500 transition-colors hidden md:block" title="Fazer Login">
                             <i class="fas fa-sign-in-alt text-lg"></i>
@@ -167,6 +175,7 @@
     </div>
 
     <main class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8">
+        {% include "global/partials/messages.html" %}
 
         <!-- Filtros de Categorias -->
         <section class="mb-8">

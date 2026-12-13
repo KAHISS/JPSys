@@ -4,14 +4,15 @@ from django.http import Http404
 from django.urls import reverse
 from django.contrib.auth.decorators import login_required
 from django.contrib.auth import get_user_model
-from apps.users.forms import CustomUserCreationForm, CustomUserChangeForm, AdminSetPasswordForm
+from apps.users.forms import CustomUserCreationForm, CustomUserChangeForm, AdminSetPasswordForm, ProfileForm, StyledPasswordChangeForm
+from django.contrib.auth import update_session_auth_hash
 from apps.users.forms.address_form import AddressForm
 from apps.users.models.user_models import Address
 from utils.pagination import make_pagination
 from utils.get_page import _get_previous_page_url
 from apps.users.filters import UserFilter
 from django.http import JsonResponse
-from django.db.models import Q
+from django.db.models import ProtectedError, Q
 
 User = get_user_model()
 
@@ -74,6 +75,10 @@ def user_detail_view(request, pk):
 
 @login_required(login_url='users:login', redirect_field_name='next')
 def address_form_view(request, user_pk, pk=None):
+    # Apenas o próprio usuário ou um administrador pode mexer no endereço.
+    if not request.user.is_superuser and request.user.id != user_pk:
+        raise Http404("Você não tem permissão para acessar esta página.")
+
     user_instance = get_object_or_404(User, id=user_pk)
     default_back_url = reverse('catalog:perfil') if user_instance.type == User.Type.CLIENT else reverse(
         'users:user_detail', args=[user_instance.id])
@@ -95,12 +100,13 @@ def address_form_view(request, user_pk, pk=None):
         indentifier = address_instance.id
         form = AddressForm(request.POST or None, instance=address_instance)
     else:
-        address_instance = None
+        # Cada usuário tem um único endereço: se já existir, ele é atualizado.
+        address_instance = Address.objects.filter(user=user_instance).first()
         title = f"Novo Endereço - {user_instance.username}"
         path = f"Usuários > Endereços > Novo"
         action = "create"
         indentifier = None
-        form = AddressForm(request.POST or None)
+        form = AddressForm(request.POST or None, instance=address_instance)
 
     if request.method == 'POST' and not 'delete' in request.POST:
         if form.is_valid():
@@ -114,6 +120,10 @@ def address_form_view(request, user_pk, pk=None):
         else:
             messages.error(
                 request, "Erro ao processar o formulário. Verifique os dados fornecidos.")
+
+    # A tela de detalhes é administrativa; os demais usuários voltam ao perfil.
+    if not request.user.is_superuser:
+        return redirect(back_url)
 
     return render(request, 'users/pages/user_detail.html', context={
         "section": "users",
@@ -139,7 +149,16 @@ def delete_account_view(request):
     username = user.username
     logout_url = reverse('users:login')
 
-    user.delete()
+    try:
+        user.delete()
+    except ProtectedError:
+        messages.error(
+            request,
+            'Sua conta possui vendas registradas e não pode ser excluída. '
+            'Fale com o administrador.'
+        )
+        return redirect('catalog:perfil')
+
     messages.success(request, f'Conta de {username} excluída com sucesso!')
     return redirect(logout_url)
 
@@ -158,7 +177,15 @@ def user_form_view(request, pk=None):
             return redirect('users:users_list')
 
         nome_usuario = user_to_delete.username
-        user_to_delete.delete()
+        try:
+            user_to_delete.delete()
+        except ProtectedError:
+            messages.error(
+                request,
+                f"Usuário '{nome_usuario}' possui vendas registradas e não pode ser excluído. "
+                "Desative a conta em vez de excluí-la."
+            )
+            return redirect('users:users_list')
         messages.success(
             request, f"Usuário '{nome_usuario}' excluído com sucesso!")
         return redirect('users:users_list')
@@ -278,3 +305,43 @@ def get_clients_search(request):
         })
 
     return JsonResponse({'results': results})
+
+
+@login_required(login_url='users:login', redirect_field_name='next')
+def profile_edit_view(request):
+    form = ProfileForm(request.POST or None, instance=request.user)
+
+    if request.method == 'POST':
+        if form.is_valid():
+            form.save()
+            messages.success(request, 'Dados atualizados com sucesso!')
+            return redirect('catalog:perfil')
+        messages.error(request, 'Erro ao atualizar os dados. Verifique os campos.')
+
+    return render(request, 'users/pages/account_form.html', {
+        'form': form,
+        'title': 'Editar meus dados',
+        'description': 'Atualize seu nome e telefone. Para trocar o email, fale com o administrador.',
+        'submit_label': 'Salvar alterações',
+    })
+
+
+@login_required(login_url='users:login', redirect_field_name='next')
+def password_change_view(request):
+    form = StyledPasswordChangeForm(request.user, request.POST or None)
+
+    if request.method == 'POST':
+        if form.is_valid():
+            user = form.save()
+            # Mantém o usuário logado depois da troca de senha.
+            update_session_auth_hash(request, user)
+            messages.success(request, 'Senha alterada com sucesso!')
+            return redirect('catalog:perfil')
+        messages.error(request, 'Erro ao alterar a senha. Verifique os campos.')
+
+    return render(request, 'users/pages/account_form.html', {
+        'form': form,
+        'title': 'Alterar senha',
+        'description': 'Informe sua senha atual e escolha uma nova senha.',
+        'submit_label': 'Alterar senha',
+    })

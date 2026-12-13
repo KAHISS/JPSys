@@ -1,4 +1,6 @@
-from django.db import models
+from decimal import Decimal
+
+from django.db import models, transaction
 from django.contrib.auth import get_user_model
 from apps.inventory.models import Product
 
@@ -49,7 +51,23 @@ class OrderSale(models.Model):
         "Data de Retorno", blank=True, null=True, default=None)
 
     def __str__(self):
+        if self.client is None:
+            return f"Pedido #{self.id} - Cliente removido"
         return f"Pedido #{self.id} - {self.client.get_full_name() or self.client.username}"
+
+    def cancel(self):
+        """Cancela o pedido e devolve ao estoque central as quantidades dos itens."""
+        if self.status == self.Status.CANCELED:
+            return False
+
+        with transaction.atomic():
+            for item in self.items.all():
+                Product.objects.filter(pk=item.product_id).update(
+                    stock_quantity=models.F('stock_quantity') + item.quantity
+                )
+            self.status = self.Status.CANCELED
+            self.save()
+        return True
 
     def save(self, *args, **kwargs):
         # Verifica se o pedido está sendo criado agora (não tem ID ainda)
@@ -100,20 +118,33 @@ class OrderItem(models.Model):
         return self.quantity * self.unit_price
 
     def save(self, *args, **kwargs):
-        if self.pk is None:
-            old_quantity = 0
+        """Salva o item ajustando o estoque central pela diferença de quantidade.
 
-        else:
-            old_item = OrderItem.objects.get(pk=self.pk)
-            old_quantity = old_item.quantity
+        Lança ValueError se a quantidade for inválida ou se não houver estoque
+        suficiente; nesse caso nada é gravado.
+        """
+        if self.quantity is None or self.quantity < 1:
+            raise ValueError("A quantidade deve ser maior que zero.")
 
-        super().save(*args, **kwargs)
+        with transaction.atomic():
+            if self.pk is None:
+                old_quantity = 0
+            else:
+                old_quantity = OrderItem.objects.select_for_update().get(
+                    pk=self.pk).quantity
 
-        if self.quantity != old_quantity:
             difference = self.quantity - old_quantity
 
-            self.product.stock_quantity = models.F(
-                'stock_quantity') - difference
-            self.product.save()
+            if difference:
+                product = Product.objects.select_for_update().get(
+                    pk=self.product_id)
+                if difference > product.stock_quantity:
+                    raise ValueError(
+                        f'Estoque insuficiente para "{product.description}". '
+                        f'Disponível: {product.stock_quantity}')
+                Product.objects.filter(pk=product.pk).update(
+                    stock_quantity=models.F('stock_quantity') - difference
+                )
 
-        self.order.save()
+            super().save(*args, **kwargs)
+            self.order.save()

@@ -1,8 +1,8 @@
-from django.shortcuts import render
+from django.shortcuts import redirect
 from django.contrib.auth.decorators import login_required
 
 
-# Create your views here.
 @login_required(login_url='users:login', redirect_field_name='next')
 def chips_sales_list(request):
-    return render(request, 'promoters/pages/chip_sales.html')
+    # A tela de vendas de chip fica no app de vendas.
+    return redirect('sales:promoters_sales_list')

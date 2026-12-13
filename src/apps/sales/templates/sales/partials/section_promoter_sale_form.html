@@ -8,11 +8,7 @@
         </a>
     </div>
 
-    {% if action == 'update' %}
-        <form method="POST" class="max-w-4xl mx-auto space-y-6" action="{% url 'sales:create_promoter_sale' identifier %}">
-    {% else %}
-        <form method="POST" class="max-w-4xl mx-auto space-y-6" action="{% url 'sales:create_promoter_sale' %}">   
-    {% endif %}
+    <form method="POST" class="max-w-4xl mx-auto space-y-6" action="{{ form_action }}">
         {% csrf_token %}
 
         <div class="bg-[#1a1a1a] p-6 rounded-xl border border-[#222]">
@@ -24,8 +20,9 @@
                 <div class="md:col-span-2">
                     <label class="block text-sm font-medium mb-1 text-gray-200">Chip (Produto) *</label>
                     <select name="id_product" id="id_product" class='w-full bg-black/50 border border-zinc-800 text-zinc-100 rounded-lg px-4 py-2.5 focus:outline-none focus:ring-2 focus:ring-emerald-500 focus:border-transparent transition-all placeholder-zinc-600'>
+                        <option value="">Selecione o chip...</option>
                         {% for product in products %}
-                            <option value="{{ product.id }}">{{ product }}</option>
+                            <option value="{{ product.id }}" {% if product.id == selected_stock_id %}selected{% endif %}>{{ product.product.description }} ({{ product.quantity }} em estoque)</option>
                         {% endfor %}
                     </select>
                 </div>

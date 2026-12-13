@@ -20,6 +20,27 @@ ALLOWED_HOSTS = env.list('ALLOWED_HOSTS', default=[])
 SECURE_PROXY_SSL_HEADER = ('HTTP_X_FORWARDED_PROTO', 'https')
 
 AUTH_USER_MODEL = 'users.User'
+LOGIN_URL = 'users:login'
+
+# O site entra pelo email; o /admin/ continua entrando pelo nome de usuário.
+AUTHENTICATION_BACKENDS = [
+    'apps.users.backends.EmailBackend',
+    'apps.users.backends.UsernameBackend',
+]
+
+# Limite de tentativas de login: após 5 falhas seguidas no mesmo email ou
+# usuário, o login fica bloqueado por 15 minutos.
+LOGIN_MAX_ATTEMPTS = env.int('LOGIN_MAX_ATTEMPTS', default=5)
+LOGIN_LOCKOUT_SECONDS = env.int('LOGIN_LOCKOUT_SECONDS', default=15 * 60)
+
+# Cache no banco, compartilhado entre os processos do gunicorn. A tabela é
+# criada por "manage.py createcachetable" (o entrypoint.sh já roda).
+CACHES = {
+    'default': {
+        'BACKEND': 'django.core.cache.backends.db.DatabaseCache',
+        'LOCATION': 'django_cache',
+    }
+}
 
 # Application definition
 

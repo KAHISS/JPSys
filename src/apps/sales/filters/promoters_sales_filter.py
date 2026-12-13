@@ -6,10 +6,10 @@ from apps.sales.models import ChipSale
 User = get_user_model()
 
 class ChipSaleFilter(django_filters.FilterSet):
-    # Busca customizada por ICCID, Nome do Cliente ou CPF
+    # Busca customizada por ICCID, descrição do chip ou promotor
     search = django_filters.CharFilter(
         method='custom_search',
-        label='Buscar (ICCID, Cliente ou CPF)'
+        label='Buscar (ICCID, chip ou promotor)'
     )
 
     service = django_filters.ChoiceFilter(
@@ -51,11 +51,12 @@ class ChipSaleFilter(django_filters.FilterSet):
         fields = ['service', 'promoter']
 
     def custom_search(self, queryset, name, value):
-        # Remove pontos e traços se o usuário digitar o CPF com máscara
-        clean_value = value.replace('.', '').replace('-', '').strip()
+        value = value.strip()
 
         return queryset.filter(
             Q(iccid__icontains=value) |
-            Q(customer_name__icontains=value) |
-            Q(customer_cpf__icontains=clean_value)
+            Q(product__product__description__icontains=value) |
+            Q(promoter__first_name__icontains=value) |
+            Q(promoter__last_name__icontains=value) |
+            Q(promoter__username__icontains=value)
         )

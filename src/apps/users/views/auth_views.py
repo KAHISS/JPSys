@@ -11,6 +11,7 @@ from django.utils.http import urlsafe_base64_decode
 from django.utils.encoding import force_str
 from apps.users.forms import RegisterForm
 from apps.users.utils import email_verification_token, send_verification_email
+from apps.users import login_throttle
 from apps.documents.models import DocumentSignature, LegalDocument
 from django.contrib.auth import get_user_model
 
@@ -87,7 +88,7 @@ def register_create(request):
             request,
             'Cadastro realizado! Verifique seu email para ativar sua conta.'
         )
-        return redirect(reverse('users:login'))
+        return redirect(reverse('catalog:catalog_list'))
     else:
         for error in form.errors.values():
             messages.error(request, error.as_text())
@@ -101,7 +102,13 @@ def verify_email_view(request, uidb64, token):
     except (TypeError, ValueError, OverflowError, User.DoesNotExist):
         user = None
 
-    if user is not None and email_verification_token.check_token(user, token):
+    # Só ativa contas que ainda aguardam a primeira confirmação. Uma conta que
+    # já fez login e está inativa foi desativada por um administrador.
+    if (
+        user is not None
+        and user.last_login is None
+        and email_verification_token.check_token(user, token)
+    ):
         user.is_active = True
         user.save(update_fields=['is_active'])
         messages.success(request, 'Email confirmado com sucesso! Faça login.')
@@ -117,6 +124,7 @@ def resend_verification_view(request):
         user = User.objects.filter(
             email__iexact=email,
             is_active=False,
+            last_login__isnull=True,
         ).first()
         if user:
             send_verification_email(request, user)
@@ -137,6 +145,13 @@ def login_view(request):
     })
 
 
+def _too_many_attempts_message():
+    return (
+        'Muitas tentativas de login sem sucesso. Tente novamente em '
+        f'{login_throttle.lockout_minutes()} minutos ou redefina sua senha.'
+    )
+
+
 def login_create(request):
     if not request.POST:
         raise Http404("No POST data found.")
@@ -144,11 +159,16 @@ def login_create(request):
     form = LoginForm(request.POST)
 
     if form.is_valid():
-        username = form.cleaned_data.get('username')
+        email = form.cleaned_data.get('email')
         password = form.cleaned_data.get('password')
 
+        if login_throttle.is_locked(email):
+            messages.error(request, _too_many_attempts_message())
+            return redirect(reverse('users:login'))
+
         authenticate_user = authenticate(
-            username=username,
+            request,
+            email=email,
             password=password
         )
 
@@ -163,23 +183,31 @@ def login_create(request):
 
             if request.user.is_superuser:
                 return redirect(reverse('inventory:inventory_list'))
-            elif request.user.type == "promoter":
+            if request.user.type == User.Type.PROMOTER:
                 return redirect(reverse('sales:promoters_sales_list'))
-            else:  # Considerando cliente como padrão se falhar os de cima
-                return redirect(reverse('sales:orders_sales_list'))
+            return redirect(reverse('catalog:catalog_list'))
 
         else:
-            # Verifica se a conta existe mas está inativa (email não confirmado)
-            user_exists = User.objects.filter(
-                username=username, is_active=False).exists()
-            if user_exists:
+            # Verifica se a conta existe mas está inativa. Só explica o motivo se a senha estiver certa, para não revelar
+            # quais emails têm conta.
+            inactive_user = User.objects.filter(
+                email__iexact=email, is_active=False).first()
+            if inactive_user and not inactive_user.check_password(password):
+                inactive_user = None
+
+            if inactive_user and inactive_user.last_login is None:
                 messages.error(
                     request, 'Confirme seu email antes de fazer login.')
+            elif inactive_user:
+                messages.error(
+                    request, 'Conta desativada. Fale com o administrador.')
+            elif login_throttle.is_locked(email):
+                messages.error(request, _too_many_attempts_message())
             else:
                 messages.error(request, 'Credenciais inválidas!')
             return redirect(reverse('users:login'))
     else:
-        messages.error(request, 'Erro ao validar formulário!')
+        messages.error(request, 'Informe um email válido e a senha.')
         return redirect(reverse('users:login'))
 
 

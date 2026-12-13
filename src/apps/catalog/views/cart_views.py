@@ -100,9 +100,9 @@ def update_cart(request):
 def deleteCartItem(request, pk):
     if request.method != "POST":
         messages.error(request, "Requisição invalida")
-        redirect('catalog:cart')
+        return redirect('catalog:cart')
 
-    cart_item = CartItem.objects.get(id=pk)
+    cart_item = get_object_or_404(CartItem, id=pk, cart__user=request.user)
 
     cart_item.delete()
 
@@ -132,7 +132,11 @@ def checkout_cart(request):
     if request.user.is_superuser or request.user.is_staff:
         client_id = request.POST.get('client_id')
         if client_id:
-            cliente_venda = User.objects.get(id=client_id)
+            cliente_venda = User.objects.filter(
+                id=client_id).first() if client_id.isdigit() else None
+            if cliente_venda is None:
+                messages.error(request, "Cliente selecionado não encontrado.")
+                return redirect('catalog:cart')
 
     # 2. Tenta gerar o pedido usando a inteligência do nosso Model!
     try:

@@ -42,7 +42,7 @@ class ChipSale(models.Model):
     updated_at = models.DateTimeField("Atualizado em", auto_now=True)
 
     def __str__(self):
-        return f"Venda: {self.iccid} | Cliente: {self.customer_name} | Promotor: {self.promoter.first_name}"
+        return f"Venda: {self.iccid} | Promotor: {self.promoter.first_name or self.promoter.username}"
 
     @property
     def total_value(self):
